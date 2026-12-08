@@ -1,14 +1,19 @@
 let notes = [];
 let activeId = null;
 let searchQuery = '';
+let activeTag = null;
 let saveTimer = null;
 let errorTimer = null;
 
 const STORAGE_KEY = 'notes-app-data';
+const TAG_REGEX = /#[\p{L}\d_]+/gu;
+const TAG_MIN_SIZE = 12;
+const TAG_MAX_SIZE = 28;
 
 const newNoteBtn    = document.getElementById('new-note-btn');
 const searchInput   = document.getElementById('search-input');
 const tagCloud      = document.getElementById('tag-cloud');
+const renameTagBtn  = document.getElementById('rename-tag-btn');
 const notesList     = document.getElementById('notes-list');
 const emptyState    = document.getElementById('empty-state');
 const editorContent = document.getElementById('editor-content');
@@ -36,12 +41,74 @@ function getActiveNote() {
   return notes.find(function (n) { return n.id === activeId; }) || null;
 }
 
+function extractTags(text) {
+  const matches = text.match(TAG_REGEX) || [];
+  const unique = new Set(matches.map(function (t) { return t.toLowerCase(); }));
+  return Array.from(unique);
+}
+
+function countTags() {
+  const counts = {};
+  notes.forEach(function (note) {
+    extractTags(note.title + ' ' + note.text).forEach(function (tag) {
+      counts[tag] = (counts[tag] || 0) + 1;
+    });
+  });
+  return counts;
+}
+
+function getTagSize(count, min, max) {
+  if (max === min) return (TAG_MIN_SIZE + TAG_MAX_SIZE) / 2;
+  const ratio = (count - min) / (max - min);
+  return Math.round(TAG_MIN_SIZE + ratio * (TAG_MAX_SIZE - TAG_MIN_SIZE));
+}
+
 function getVisibleNotes() {
   const q = searchQuery.trim().toLowerCase();
-  if (!q) return notes;
   return notes.filter(function (n) {
-    return (n.title + ' ' + n.text).toLowerCase().includes(q);
+    const full = n.title + ' ' + n.text;
+    const matchesSearch = !q || full.toLowerCase().includes(q);
+    const matchesTag = !activeTag || extractTags(full).includes(activeTag);
+    return matchesSearch && matchesTag;
   });
+}
+
+function toggleTag(tag) {
+  activeTag = activeTag === tag ? null : tag;
+  renderList();
+  renderTagCloud();
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renameActiveTag() {
+  if (!activeTag) return;
+
+  const input = prompt('Новое название для ' + activeTag + ' (без #):', activeTag.slice(1));
+  if (input === null) return;
+
+  const cleaned = input.trim().replace(/^#/, '');
+  if (!/^[\p{L}\d_]+$/u.test(cleaned)) {
+    showError('Тег может содержать только буквы, цифры и подчёркивание.');
+    return;
+  }
+
+  const newTag = '#' + cleaned.toLowerCase();
+  if (newTag === activeTag) return;
+
+  const re = new RegExp(escapeRegExp(activeTag) + '(?![\\p{L}\\d_])', 'giu');
+  notes.forEach(function (note) {
+    const before = note.title + note.text;
+    note.title = note.title.replace(re, newTag);
+    note.text = note.text.replace(re, newTag);
+    if (note.title + note.text !== before) note.updatedAt = Date.now();
+  });
+
+  activeTag = newTag;
+  saveNotes();
+  render();
 }
 
 function saveNotes() {
@@ -91,6 +158,7 @@ function addNote() {
   activeId = note.id;
   searchQuery = '';
   searchInput.value = '';
+  activeTag = null;
   saveNotes();
   render();
   titleInput.focus();
@@ -107,6 +175,7 @@ function onTitleInput() {
   note.title = titleInput.value;
   note.updatedAt = Date.now();
   renderList();
+  renderTagCloud();
   scheduleSave();
 }
 
@@ -115,6 +184,8 @@ function onTextInput() {
   if (!note) return;
   note.text = textInput.value;
   note.updatedAt = Date.now();
+  renderList();
+  renderTagCloud();
   scheduleSave();
 }
 
@@ -160,7 +231,23 @@ function renderList() {
     li.className = 'note-item';
     if (note.id === activeId) li.classList.add('active');
 
-    li.textContent = note.title || 'Без названия';
+    const title = document.createElement('span');
+    title.className = 'note-title';
+    title.textContent = note.title || 'Без названия';
+    li.appendChild(title);
+
+    const tags = extractTags(note.title + ' ' + note.text);
+    if (tags.length > 0) {
+      const box = document.createElement('div');
+      box.className = 'note-tags';
+      tags.forEach(function (tag) {
+        const chip = document.createElement('span');
+        chip.className = 'note-tag';
+        chip.textContent = tag;
+        box.appendChild(chip);
+      });
+      li.appendChild(box);
+    }
 
     li.addEventListener('click', function () {
       selectNote(note.id);
@@ -185,9 +272,44 @@ function renderEditor() {
   textInput.value = note.text;
 }
 
+function renderTagCloud() {
+  tagCloud.innerHTML = '';
+  const counts = countTags();
+  const tags = Object.keys(counts).sort();
+
+  if (activeTag && !counts[activeTag]) activeTag = null;
+  renameTagBtn.classList.toggle('hidden', !activeTag);
+
+  if (tags.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'tags-empty';
+    empty.textContent = 'Тегов пока нет';
+    tagCloud.appendChild(empty);
+    return;
+  }
+
+  const values = tags.map(function (t) { return counts[t]; });
+  const min = Math.min.apply(null, values);
+  const max = Math.max.apply(null, values);
+
+  tags.forEach(function (tag) {
+    const span = document.createElement('span');
+    span.className = 'tag';
+    if (tag === activeTag) span.classList.add('active');
+    span.textContent = tag;
+    span.title = 'Заметок: ' + counts[tag];
+    span.style.fontSize = getTagSize(counts[tag], min, max) + 'px';
+    span.addEventListener('click', function () {
+      toggleTag(tag);
+    });
+    tagCloud.appendChild(span);
+  });
+}
+
 function render() {
   renderList();
   renderEditor();
+  renderTagCloud();
 }
 
 newNoteBtn.addEventListener('click', addNote);
@@ -195,6 +317,7 @@ titleInput.addEventListener('input', onTitleInput);
 textInput.addEventListener('input', onTextInput);
 searchInput.addEventListener('input', onSearchInput);
 deleteBtn.addEventListener('click', deleteActiveNote);
+renameTagBtn.addEventListener('click', renameActiveTag);
 
 window.addEventListener('beforeunload', function () {
   clearTimeout(saveTimer);

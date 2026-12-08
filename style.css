@@ -34,6 +34,13 @@ body {
   cursor: pointer;
 }
 
+.note-item:hover { background: #f0f0f0; }
+.note-item.active { background: #dbeafe; }
+.note-item.no-results { color: #888; cursor: default; }
+.note-item.no-results:hover { background: none; }
+
+.empty-state { color: #888; margin-top: 40px; text-align: center; }
+
 .title-input {
   width: 100%;
   font-size: 22px;
@@ -67,6 +74,11 @@ body {
   cursor: pointer;
 }
 
+.btn-primary { background: #2563eb; color: #fff; width: 100%; margin-bottom: 12px; }
+.btn-danger  { background: #dc2626; color: #fff; }
+
+.search { width: 100%; padding: 8px; margin-bottom: 12px; }
+
 .error-box {
   position: fixed;
   top: 10px;
@@ -80,19 +92,71 @@ body {
   z-index: 10;
 }
 
-.note-item.no-results { color: #888; cursor: default; }
-.note-item.no-results:hover { background: none; }
-
 .save-status { color: #888; font-size: 14px; }
 
-.btn-primary { background: #2563eb; color: #fff; width: 100%; margin-bottom: 12px; }
-.btn-danger  { background: #dc2626; color: #fff; }
+.section-title {
+  font-size: 14px;
+  text-transform: uppercase;
+  color: #666;
+  margin: 12px 0 8px;
+}
 
-.search { width: 100%; padding: 8px; margin-bottom: 12px; }
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  margin-bottom: 12px;
+}
 
-.note-item:hover { background: #f0f0f0; }
-.note-item.active { background: #dbeafe; }
+.tag {
+  color: #2563eb;
+  line-height: 1.2;
+}
 
-.empty-state { color: #888; margin-top: 40px; text-align: center; }
+.tags-empty {
+  color: #888;
+  font-size: 14px;
+}
 
 .hidden { display: none; }
+
+.tag {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.tag:hover { background: #eff6ff; }
+
+.tag.active {
+  background: #2563eb;
+  color: #fff;
+}
+
+.note-title {
+  display: block;
+}
+
+.note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.note-tag {
+  font-size: 11px;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 10px;
+  padding: 1px 7px;
+}
+
+.rename-tag-btn {
+  margin-top: 6px;
+  font-size: 13px;
+  padding: 4px 10px;
+  background: #e5e7eb;
+  color: #111;
+}
