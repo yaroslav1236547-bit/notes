@@ -7,11 +7,14 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
-    <div id="error-box" class="error-box hidden"></div>
+  <div id="error-box" class="error-box hidden"></div>
 
-    <aside class="sidebar">
-      <button id="new-note-btn" class="btn btn-primary">+ Новая заметка</button>
+  <div class="app">
+    <section id="home-view" class="view">
+      <header class="topbar">
+        <h1 class="logo">Заметки</h1>
+        <button id="new-note-btn" class="btn btn-primary">+ Новая заметка</button>
+      </header>
 
       <input id="search-input" class="search" type="search"
              placeholder="Поиск по заметкам...">
@@ -22,30 +25,27 @@
         <button id="rename-tag-btn" class="btn rename-tag-btn hidden">Переименовать тег</button>
       </section>
 
-      <section class="list-section">
-        <h2 class="section-title">Заметки</h2>
-        <ul id="notes-list" class="notes-list"></ul>
-      </section>
-    </aside>
+      <div id="notes-grid" class="notes-grid"></div>
+    </section>
 
-    <main class="editor">
-      <div id="empty-state" class="empty-state">
-        Выберите заметку или создайте новую
-      </div>
-
-      <div id="editor-content" class="editor-content hidden">
-        <input id="title-input" class="title-input" type="text"
-               placeholder="Заголовок" maxlength="100">
-
-        <textarea id="text-input" class="text-input"
-                  placeholder="Текст заметки. Теги пишите так: #учёба #идеи"></textarea>
-
-        <div class="editor-footer">
+    <section id="editor-view" class="view hidden">
+      <div class="editor-bar">
+        <button id="back-btn" class="btn btn-ghost">← Все заметки</button>
+        <div class="editor-bar-right">
           <span id="save-status" class="save-status"></span>
           <button id="delete-btn" class="btn btn-danger">Удалить</button>
         </div>
       </div>
-    </main>
+
+      <div class="editor-card">
+        <input id="title-input" class="title-input" type="text"
+               placeholder="Заголовок" maxlength="100">
+        <div id="editor-tags" class="note-tags editor-tags"></div>
+        <textarea id="text-input" class="text-input"
+                  placeholder="Текст заметки. Теги пишите так: #учёба #идеи"></textarea>
+        <div id="editor-meta" class="editor-meta"></div>
+      </div>
+    </section>
   </div>
 
   <script src="app.js"></script>

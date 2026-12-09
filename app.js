@@ -1,5 +1,6 @@
 let notes = [];
 let activeId = null;
+let view = 'home';
 let searchQuery = '';
 let activeTag = null;
 let saveTimer = null;
@@ -7,18 +8,22 @@ let errorTimer = null;
 
 const STORAGE_KEY = 'notes-app-data';
 const TAG_REGEX = /#[\p{L}\d_]+/gu;
-const TAG_MIN_SIZE = 12;
+const TAG_MIN_SIZE = 13;
 const TAG_MAX_SIZE = 28;
+const PREVIEW_LENGTH = 200;
 
+const homeView      = document.getElementById('home-view');
+const editorView    = document.getElementById('editor-view');
 const newNoteBtn    = document.getElementById('new-note-btn');
+const backBtn       = document.getElementById('back-btn');
 const searchInput   = document.getElementById('search-input');
 const tagCloud      = document.getElementById('tag-cloud');
 const renameTagBtn  = document.getElementById('rename-tag-btn');
-const notesList     = document.getElementById('notes-list');
-const emptyState    = document.getElementById('empty-state');
-const editorContent = document.getElementById('editor-content');
+const notesGrid     = document.getElementById('notes-grid');
 const titleInput    = document.getElementById('title-input');
 const textInput     = document.getElementById('text-input');
+const editorTags    = document.getElementById('editor-tags');
+const editorMeta    = document.getElementById('editor-meta');
 const saveStatus    = document.getElementById('save-status');
 const deleteBtn     = document.getElementById('delete-btn');
 const errorBox      = document.getElementById('error-box');
@@ -34,11 +39,22 @@ function showError(message) {
 
 function createNote() {
   const now = Date.now();
-  return { id: now, title: '', text: '', updatedAt: now };
+  let id = now;
+  while (notes.some(function (n) { return n.id === id; })) id += 1;
+  return { id: id, title: '', text: '', updatedAt: now };
 }
 
 function getActiveNote() {
   return notes.find(function (n) { return n.id === activeId; }) || null;
+}
+
+function formatDate(timestamp) {
+  return new Date(timestamp).toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 }
 
 function extractTags(text) {
@@ -65,17 +81,100 @@ function getTagSize(count, min, max) {
 
 function getVisibleNotes() {
   const q = searchQuery.trim().toLowerCase();
-  return notes.filter(function (n) {
-    const full = n.title + ' ' + n.text;
-    const matchesSearch = !q || full.toLowerCase().includes(q);
-    const matchesTag = !activeTag || extractTags(full).includes(activeTag);
-    return matchesSearch && matchesTag;
-  });
+  return notes
+    .filter(function (n) {
+      const full = n.title + ' ' + n.text;
+      const matchesSearch = !q || full.toLowerCase().includes(q);
+      const matchesTag = !activeTag || extractTags(full).includes(activeTag);
+      return matchesSearch && matchesTag;
+    })
+    .sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+}
+
+function saveNotes() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+    return true;
+  } catch (e) {
+    showError('Не удалось сохранить: хранилище переполнено или недоступно.');
+    return false;
+  }
+}
+
+function loadNotes() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return [];
+
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('Неверный формат данных');
+
+    return parsed
+      .filter(function (n) {
+        return n && typeof n.id === 'number'
+          && typeof n.title === 'string'
+          && typeof n.text === 'string';
+      })
+      .map(function (n) {
+        return {
+          id: n.id,
+          title: n.title,
+          text: n.text,
+          updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : n.id
+        };
+      });
+  } catch (e) {
+    try {
+      if (raw !== null) localStorage.setItem(STORAGE_KEY + '-backup', raw);
+    } catch (e2) {}
+    showError('Не удалось прочитать сохранённые заметки. Начинаем с пустого списка. Копия данных сохранена в ' + STORAGE_KEY + '-backup.');
+    return [];
+  }
+}
+
+function scheduleSave() {
+  saveStatus.textContent = 'Сохранение...';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    saveStatus.textContent = saveNotes() ? 'Сохранено' : 'Ошибка сохранения';
+  }, 500);
+}
+
+function addNote() {
+  const note = createNote();
+  notes.unshift(note);
+  searchQuery = '';
+  searchInput.value = '';
+  activeTag = null;
+  saveNotes();
+  openNote(note.id);
+  titleInput.focus();
+}
+
+function openNote(id) {
+  activeId = id;
+  view = 'editor';
+  saveStatus.textContent = '';
+  render();
+  window.scrollTo(0, 0);
+}
+
+function goHome() {
+  clearTimeout(saveTimer);
+  const note = getActiveNote();
+  if (note && !note.title.trim() && !note.text.trim()) {
+    notes = notes.filter(function (n) { return n.id !== note.id; });
+  }
+  saveNotes();
+  activeId = null;
+  view = 'home';
+  render();
 }
 
 function toggleTag(tag) {
   activeTag = activeTag === tag ? null : tag;
-  renderList();
+  renderGrid();
   renderTagCloud();
 }
 
@@ -100,72 +199,14 @@ function renameActiveTag() {
 
   const re = new RegExp(escapeRegExp(activeTag) + '(?![\\p{L}\\d_])', 'giu');
   notes.forEach(function (note) {
-    const before = note.title + note.text;
+    const before = note.title + '\n' + note.text;
     note.title = note.title.replace(re, newTag);
     note.text = note.text.replace(re, newTag);
-    if (note.title + note.text !== before) note.updatedAt = Date.now();
+    if (note.title + '\n' + note.text !== before) note.updatedAt = Date.now();
   });
 
   activeTag = newTag;
   saveNotes();
-  render();
-}
-
-function saveNotes() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
-    return true;
-  } catch (e) {
-    showError('Не удалось сохранить: хранилище переполнено или недоступно.');
-    return false;
-  }
-}
-
-function loadNotes() {
-  let raw = null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return [];
-
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) throw new Error('Неверный формат данных');
-
-    return parsed.filter(function (n) {
-      return n && typeof n.id === 'number'
-        && typeof n.title === 'string'
-        && typeof n.text === 'string';
-    });
-  } catch (e) {
-    try {
-      if (raw !== null) localStorage.setItem(STORAGE_KEY + '-backup', raw);
-    } catch (e2) {}
-    showError('Не удалось прочитать сохранённые заметки. Начинаем с пустого списка. Копия данных сохранена в ' + STORAGE_KEY + '-backup.');
-    return [];
-  }
-}
-
-function scheduleSave() {
-  saveStatus.textContent = 'Сохранение...';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(function () {
-    saveStatus.textContent = saveNotes() ? 'Сохранено' : 'Ошибка сохранения';
-  }, 500);
-}
-
-function addNote() {
-  const note = createNote();
-  notes.unshift(note);
-  activeId = note.id;
-  searchQuery = '';
-  searchInput.value = '';
-  activeTag = null;
-  saveNotes();
-  render();
-  titleInput.focus();
-}
-
-function selectNote(id) {
-  activeId = id;
   render();
 }
 
@@ -174,8 +215,7 @@ function onTitleInput() {
   if (!note) return;
   note.title = titleInput.value;
   note.updatedAt = Date.now();
-  renderList();
-  renderTagCloud();
+  renderEditorMeta();
   scheduleSave();
 }
 
@@ -184,14 +224,13 @@ function onTextInput() {
   if (!note) return;
   note.text = textInput.value;
   note.updatedAt = Date.now();
-  renderList();
-  renderTagCloud();
+  renderEditorMeta();
   scheduleSave();
 }
 
 function onSearchInput() {
   searchQuery = searchInput.value;
-  renderList();
+  renderGrid();
 }
 
 function deleteActiveNote() {
@@ -201,75 +240,101 @@ function deleteActiveNote() {
   const name = note.title || 'Без названия';
   if (!confirm('Удалить заметку «' + name + '»?')) return;
 
-  const index = notes.findIndex(function (n) { return n.id === activeId; });
-  notes.splice(index, 1);
-
-  if (notes.length === 0) {
-    activeId = null;
-  } else {
-    activeId = notes[Math.min(index, notes.length - 1)].id;
-  }
-
+  clearTimeout(saveTimer);
+  notes = notes.filter(function (n) { return n.id !== note.id; });
+  activeId = null;
+  view = 'home';
   saveNotes();
   render();
 }
 
-function renderList() {
-  notesList.innerHTML = '';
+function createTagChips(tags, className) {
+  const box = document.createElement('div');
+  box.className = className;
+  tags.forEach(function (tag) {
+    const chip = document.createElement('span');
+    chip.className = 'note-tag';
+    chip.textContent = tag;
+    box.appendChild(chip);
+  });
+  return box;
+}
+
+function renderGrid() {
+  notesGrid.innerHTML = '';
   const visible = getVisibleNotes();
 
-  if (visible.length === 0 && notes.length > 0) {
-    const li = document.createElement('li');
-    li.className = 'note-item no-results';
-    li.textContent = 'Ничего не найдено';
-    notesList.appendChild(li);
+  if (visible.length === 0) {
+    const msg = document.createElement('div');
+    msg.className = 'grid-message';
+    msg.textContent = notes.length === 0
+      ? 'Заметок пока нет. Нажмите «+ Новая заметка», чтобы начать'
+      : 'Ничего не найдено';
+    notesGrid.appendChild(msg);
     return;
   }
 
   visible.forEach(function (note) {
-    const li = document.createElement('li');
-    li.className = 'note-item';
-    if (note.id === activeId) li.classList.add('active');
+    const card = document.createElement('article');
+    card.className = 'note-card';
 
-    const title = document.createElement('span');
-    title.className = 'note-title';
-    title.textContent = note.title || 'Без названия';
-    li.appendChild(title);
+    const title = document.createElement('h3');
+    title.className = 'note-card-title';
+    if (!note.title.trim()) title.classList.add('untitled');
+    title.textContent = note.title.trim() || 'Без названия';
+    card.appendChild(title);
+
+    const preview = document.createElement('p');
+    preview.className = 'note-card-preview';
+    const text = note.text.trim();
+    if (text) {
+      preview.textContent = text.length > PREVIEW_LENGTH
+        ? text.slice(0, PREVIEW_LENGTH) + '…'
+        : text;
+    } else {
+      preview.classList.add('empty');
+      preview.textContent = 'Пустая заметка';
+    }
+    card.appendChild(preview);
 
     const tags = extractTags(note.title + ' ' + note.text);
-    if (tags.length > 0) {
-      const box = document.createElement('div');
-      box.className = 'note-tags';
-      tags.forEach(function (tag) {
-        const chip = document.createElement('span');
-        chip.className = 'note-tag';
-        chip.textContent = tag;
-        box.appendChild(chip);
-      });
-      li.appendChild(box);
-    }
+    if (tags.length > 0) card.appendChild(createTagChips(tags, 'note-tags'));
 
-    li.addEventListener('click', function () {
-      selectNote(note.id);
+    const date = document.createElement('div');
+    date.className = 'note-card-date';
+    date.textContent = formatDate(note.updatedAt);
+    card.appendChild(date);
+
+    card.addEventListener('click', function () {
+      openNote(note.id);
     });
 
-    notesList.appendChild(li);
+    notesGrid.appendChild(card);
   });
+}
+
+function renderEditorMeta() {
+  const note = getActiveNote();
+  editorTags.innerHTML = '';
+  if (!note) {
+    editorMeta.textContent = '';
+    return;
+  }
+  extractTags(note.title + ' ' + note.text).forEach(function (tag) {
+    const chip = document.createElement('span');
+    chip.className = 'note-tag';
+    chip.textContent = tag;
+    editorTags.appendChild(chip);
+  });
+  editorMeta.textContent = 'Изменено: ' + formatDate(note.updatedAt) + ' · Символов: ' + note.text.length;
 }
 
 function renderEditor() {
   const note = getActiveNote();
-
-  if (!note) {
-    emptyState.classList.remove('hidden');
-    editorContent.classList.add('hidden');
-    return;
-  }
-
-  emptyState.classList.add('hidden');
-  editorContent.classList.remove('hidden');
+  if (!note) return;
   titleInput.value = note.title;
   textInput.value = note.text;
+  renderEditorMeta();
 }
 
 function renderTagCloud() {
@@ -283,7 +348,7 @@ function renderTagCloud() {
   if (tags.length === 0) {
     const empty = document.createElement('span');
     empty.className = 'tags-empty';
-    empty.textContent = 'Тегов пока нет';
+    empty.textContent = 'Тегов пока нет. Напишите #слово в тексте заметки';
     tagCloud.appendChild(empty);
     return;
   }
@@ -307,17 +372,28 @@ function renderTagCloud() {
 }
 
 function render() {
-  renderList();
-  renderEditor();
-  renderTagCloud();
+  homeView.classList.toggle('hidden', view !== 'home');
+  editorView.classList.toggle('hidden', view !== 'editor');
+
+  if (view === 'home') {
+    renderGrid();
+    renderTagCloud();
+  } else {
+    renderEditor();
+  }
 }
 
 newNoteBtn.addEventListener('click', addNote);
+backBtn.addEventListener('click', goHome);
 titleInput.addEventListener('input', onTitleInput);
 textInput.addEventListener('input', onTextInput);
 searchInput.addEventListener('input', onSearchInput);
 deleteBtn.addEventListener('click', deleteActiveNote);
 renameTagBtn.addEventListener('click', renameActiveTag);
+
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && view === 'editor') goHome();
+});
 
 window.addEventListener('beforeunload', function () {
   clearTimeout(saveTimer);
@@ -325,5 +401,4 @@ window.addEventListener('beforeunload', function () {
 });
 
 notes = loadNotes();
-activeId = notes.length > 0 ? notes[0].id : null;
 render();
