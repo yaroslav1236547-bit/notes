@@ -33,17 +33,20 @@
         <button id="back-btn" class="btn btn-ghost">← Все заметки</button>
         <div class="editor-bar-right">
           <span id="save-status" class="save-status"></span>
+          <button id="spell-btn" class="btn btn-ghost">Проверить орфографию</button>
           <button id="delete-btn" class="btn btn-danger">Удалить</button>
         </div>
       </div>
 
       <div class="editor-card">
         <input id="title-input" class="title-input" type="text"
-               placeholder="Заголовок" maxlength="100">
+               placeholder="Заголовок" maxlength="100" spellcheck="true" lang="ru">
         <div id="editor-tags" class="note-tags editor-tags"></div>
         <textarea id="text-input" class="text-input"
-                  placeholder="Текст заметки. Теги пишите так: #учёба #идеи"></textarea>
+                  placeholder="Текст заметки. Теги пишите так: #учёба #идеи"
+                  spellcheck="true" lang="ru"></textarea>
         <div id="editor-meta" class="editor-meta"></div>
+        <div id="spell-panel" class="spell-panel hidden"></div>
       </div>
     </section>
   </div>

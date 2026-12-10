@@ -11,6 +11,10 @@ const TAG_REGEX = /#[\p{L}\d_]+/gu;
 const TAG_MIN_SIZE = 13;
 const TAG_MAX_SIZE = 28;
 const PREVIEW_LENGTH = 200;
+const SPELL_URL = 'https://api.languagetool.org/v2/check';
+const SPELL_MAX_LENGTH = 15000;
+const SPELL_MAX_FIXES = 5;
+const SPELL_MAX_ITEMS = 30;
 
 const homeView      = document.getElementById('home-view');
 const editorView    = document.getElementById('editor-view');
@@ -27,6 +31,8 @@ const editorMeta    = document.getElementById('editor-meta');
 const saveStatus    = document.getElementById('save-status');
 const deleteBtn     = document.getElementById('delete-btn');
 const errorBox      = document.getElementById('error-box');
+const spellBtn      = document.getElementById('spell-btn');
+const spellPanel    = document.getElementById('spell-panel');
 
 function showError(message) {
   errorBox.textContent = message;
@@ -156,6 +162,7 @@ function openNote(id) {
   activeId = id;
   view = 'editor';
   saveStatus.textContent = '';
+  clearSpellPanel();
   render();
   window.scrollTo(0, 0);
 }
@@ -224,6 +231,7 @@ function onTextInput() {
   if (!note) return;
   note.text = textInput.value;
   note.updatedAt = Date.now();
+  clearSpellPanel();
   renderEditorMeta();
   scheduleSave();
 }
@@ -246,6 +254,129 @@ function deleteActiveNote() {
   view = 'home';
   saveNotes();
   render();
+}
+
+function clearSpellPanel() {
+  spellPanel.innerHTML = '';
+  spellPanel.className = 'spell-panel hidden';
+}
+
+async function checkSpelling() {
+  const note = getActiveNote();
+  if (!note) return;
+
+  const text = note.text;
+  if (!text.trim()) {
+    showError('Нечего проверять: текст заметки пуст.');
+    return;
+  }
+  if (text.length > SPELL_MAX_LENGTH) {
+    showError('Текст слишком длинный для проверки (максимум ' + SPELL_MAX_LENGTH + ' символов).');
+    return;
+  }
+
+  spellBtn.disabled = true;
+  spellBtn.textContent = 'Проверяем...';
+
+  try {
+    const body = new URLSearchParams({ text: text, language: 'ru' });
+    const response = await fetch(SPELL_URL, { method: 'POST', body: body });
+
+    if (response.status === 429) {
+      throw new Error('Слишком много запросов. Подождите минуту и попробуйте снова.');
+    }
+    if (!response.ok) {
+      throw new Error('Сервис проверки вернул ошибку ' + response.status + '.');
+    }
+
+    const data = await response.json();
+    if (!data || !Array.isArray(data.matches)) {
+      throw new Error('Сервис вернул неожиданный ответ.');
+    }
+
+    if (getActiveNote() !== note || note.text !== text) return;
+    renderSpellResults(data.matches, text);
+  } catch (e) {
+    if (e instanceof TypeError) {
+      showError('Нет связи с сервисом проверки. Проверьте интернет.');
+    } else {
+      showError(e.message);
+    }
+  } finally {
+    spellBtn.disabled = false;
+    spellBtn.textContent = 'Проверить орфографию';
+  }
+}
+
+function renderSpellResults(matches, text) {
+  spellPanel.innerHTML = '';
+  spellPanel.className = 'spell-panel';
+
+  const title = document.createElement('div');
+  title.className = 'spell-title';
+  spellPanel.appendChild(title);
+
+  if (matches.length === 0) {
+    spellPanel.classList.add('ok');
+    title.textContent = 'Ошибок не найдено';
+    return;
+  }
+
+  title.textContent = 'Найдено замечаний: ' + matches.length;
+
+  matches.slice(0, SPELL_MAX_ITEMS).forEach(function (m) {
+    const item = document.createElement('div');
+    item.className = 'spell-item';
+
+    const start = m.offset;
+    const end = m.offset + m.length;
+    const contextFrom = Math.max(0, start - 20);
+    const contextTo = Math.min(text.length, end + 20);
+
+    const context = document.createElement('div');
+    context.className = 'spell-context';
+    context.appendChild(document.createTextNode((contextFrom > 0 ? '…' : '') + text.slice(contextFrom, start)));
+    const mark = document.createElement('mark');
+    mark.textContent = text.slice(start, end);
+    context.appendChild(mark);
+    context.appendChild(document.createTextNode(text.slice(end, contextTo) + (contextTo < text.length ? '…' : '')));
+    item.appendChild(context);
+
+    const message = document.createElement('div');
+    message.className = 'spell-message';
+    message.textContent = m.message;
+    item.appendChild(message);
+
+    (m.replacements || []).slice(0, SPELL_MAX_FIXES).forEach(function (r) {
+      const btn = document.createElement('button');
+      btn.className = 'spell-fix';
+      btn.textContent = r.value;
+      btn.addEventListener('click', function () {
+        applySpellFix(start, end, text.slice(start, end), r.value);
+      });
+      item.appendChild(btn);
+    });
+
+    spellPanel.appendChild(item);
+  });
+}
+
+function applySpellFix(start, end, original, replacement) {
+  const note = getActiveNote();
+  if (!note) return;
+
+  if (note.text.slice(start, end) !== original) {
+    showError('Текст изменился после проверки. Запустите проверку заново.');
+    clearSpellPanel();
+    return;
+  }
+
+  note.text = note.text.slice(0, start) + replacement + note.text.slice(end);
+  note.updatedAt = Date.now();
+  textInput.value = note.text;
+  renderEditorMeta();
+  scheduleSave();
+  checkSpelling();
 }
 
 function createTagChips(tags, className) {
@@ -390,6 +521,7 @@ textInput.addEventListener('input', onTextInput);
 searchInput.addEventListener('input', onSearchInput);
 deleteBtn.addEventListener('click', deleteActiveNote);
 renameTagBtn.addEventListener('click', renameActiveTag);
+spellBtn.addEventListener('click', checkSpelling);
 
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape' && view === 'editor') goHome();
